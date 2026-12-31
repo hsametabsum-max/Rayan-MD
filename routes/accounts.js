@@ -1,60 +1,73 @@
 const express = require('express');
 const router = express.Router();
-const manager = require('../whatsapp/manager');
+const db = require('../database/db');
 
-router.use(express.json());
-
-// فهرست حساب‌های کاربر
-router.get('/', (req, res) => {
-  const userId = req.get('x-user-id');
-
-  if (!userId) {
-    return res.status(401).json({ error: 'شناسه کاربر ضروری است' });
+router.use((req, res, next) => {
+  if (!req.session?.user?.id) {
+    return res.status(401).json({ error: 'ابتدا وارد حساب شوید' });
   }
-
-  res.json({
-    success: true,
-    accounts: manager.getAccounts(userId)
-  });
+  next();
 });
 
-// ثبت درخواست اتصال
-router.post('/', (req, res) => {
-  const userId = req.get('x-user-id');
-  const phone = String(req.body.phone || '').replace(/\D/g, '');
-
-  if (!userId) {
-    return res.status(401).json({ error: 'کاربر شناسایی نشد' });
+router.get('/', async (req, res) => {
+  try {
+    const result = await db.query(
+      'SELECT id, phone, status, created_at FROM whatsapp_accounts WHERE user_id = $1 ORDER BY id DESC',
+      [req.session.user.id]
+    );
+    res.json({ success: true, accounts: result.rows });
+  } catch (err) {
+    res.status(500).json({ error: 'خطای دیتابیس' });
   }
-
-  if (phone.length < 10 || phone.length > 15) {
-    return res.status(400).json({ error: 'شماره معتبر نیست' });
-  }
-
-  const id = manager.addAccount(userId, phone, null);
-
-  res.json({
-    success: true,
-    id,
-    status: 'pending',
-    message: 'درخواست ثبت شد؛ اتصال واقعی هنوز راه‌اندازی نشده است.'
-  });
 });
 
-// قطع اتصال ثبت‌شده
-router.delete('/:phone', (req, res) => {
-  const userId = req.get('x-user-id');
+router.post('/', async (req, res) => {
+  try {
+    const phone = String(req.body.phone || '').replace(/\D/g, '');
 
-  if (!userId) {
-    return res.status(401).json({ error: 'شناسه کاربر ضروری است' });
+    if (phone.length < 10 || phone.length > 15) {
+      return res.status(400).json({ error: 'شماره تلفن معتبر نیست' });
+    }
+
+    const result = await db.query(
+      `INSERT INTO whatsapp_accounts (user_id, phone, status)
+       VALUES ($1, $2, 'pending')
+       ON CONFLICT (user_id, phone) DO NOTHING
+       RETURNING id, phone, status`,
+      [req.session.user.id, phone]
+    );
+
+    if (!result.rows.length) {
+      return res.status(409).json({ error: 'این شماره قبلاً اضافه شده است' });
+    }
+
+    res.status(201).json({
+      success: true,
+      account: result.rows[0],
+      message: 'حساب ثبت شد؛ اتصال واتساپ هنوز فعال نیست.'
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).json({ error: 'خطای سرور' });
   }
+});
 
-  const removed = manager.removeAccount(
-    userId,
-    req.params.phone
-  );
+router.delete('/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) {
+      return res.status(400).json({ error: 'شناسه نامعتبر است' });
+    }
 
-  res.json({ success: removed });
+    const result = await db.query(
+      'DELETE FROM whatsapp_accounts WHERE id = $1 AND user_id = $2 RETURNING id',
+      [id, req.session.user.id]
+    );
+
+    res.json({ success: result.rowCount > 0 });
+  } catch (err) {
+    res.status(500).json({ error: 'خطای سرور' });
+  }
 });
 
 module.exports = router;
