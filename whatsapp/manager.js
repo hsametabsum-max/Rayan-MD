@@ -5,7 +5,6 @@ const { usePostgresAuth } = require('./auth-adapter');
 const sockets = new Map();
 const connecting = new Map();
 const statuses = new Map();
-const ready = new Map();
 
 async function connectAccount(accountId, phone) {
   const id = String(accountId);
@@ -31,6 +30,7 @@ async function connectAccount(accountId, phone) {
     sockets.set(id, socket);
     statuses.set(id, 'connecting');
 
+    let settled = false;
     let resolveReady;
     let rejectReady;
 
@@ -39,11 +39,12 @@ async function connectAccount(accountId, phone) {
       rejectReady = reject;
     });
 
-    ready.set(id, readyPromise);
-
     const timeout = setTimeout(() => {
-      rejectReady(new Error('زمان آماده‌سازی اتصال تمام شد'));
-    }, 20000);
+      if (!settled) {
+        settled = true;
+        rejectReady(new Error('زمان اتصال واتساپ تمام شد'));
+      }
+    }, 45000);
 
     socket.ev.on('creds.update', () => {
       auth.saveCreds().catch(err =>
@@ -51,24 +52,27 @@ async function connectAccount(accountId, phone) {
       );
     });
 
-    socket.ev.on('connection.update', ({ connection, qr, lastDisconnect }) => {
-      if (connection === 'connecting' || qr) {
-        clearTimeout(timeout);
-        resolveReady(socket);
-      }
-
+    socket.ev.on('connection.update', ({ connection, lastDisconnect }) => {
       if (connection === 'open') {
         statuses.set(id, 'connected');
-        clearTimeout(timeout);
-        resolveReady(socket);
         console.log('WhatsApp connected:', id);
+
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          resolveReady(socket);
+        }
       }
 
       if (connection === 'close') {
-        clearTimeout(timeout);
         sockets.delete(id);
         statuses.set(id, 'disconnected');
-        rejectReady(new Error('اتصال واتساپ قطع شد'));
+
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          rejectReady(new Error('اتصال واتساپ برقرار نشد'));
+        }
 
         const code = lastDisconnect?.error?.output?.statusCode;
         console.log('WhatsApp disconnected:', id, code);
@@ -87,21 +91,25 @@ async function connectAccount(accountId, phone) {
       }
     });
 
-    await readyPromise;
-    return { success: true, status: statuses.get(id), phone };
+    try {
+      await readyPromise;
+      return { success: true, status: 'connected', phone };
+    } catch (err) {
+      sockets.delete(id);
+      statuses.set(id, 'disconnected');
+      socket.end(undefined);
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+    }
   })();
 
   connecting.set(id, task);
 
   try {
     return await task;
-  } catch (err) {
-    sockets.delete(id);
-    statuses.set(id, 'disconnected');
-    throw err;
   } finally {
     connecting.delete(id);
-    ready.delete(id);
   }
 }
 
@@ -109,7 +117,9 @@ async function requestPairingCode(accountId, phone) {
   const id = String(accountId);
   const socket = sockets.get(id);
 
-  if (!socket) throw new Error('اتصال واتساپ آماده نیست');
+  if (!socket || statuses.get(id) !== 'connected') {
+    throw new Error('اتصال واتساپ هنوز آماده نیست');
+  }
 
   const number = String(phone).replace(/\D/g, '');
 
@@ -121,7 +131,9 @@ async function requestPairingCode(accountId, phone) {
 }
 
 function getStatus(accountId) {
-  return { status: statuses.get(String(accountId)) || 'disconnected' };
+  return {
+    status: statuses.get(String(accountId)) || 'disconnected'
+  };
 }
 
 async function disconnectAccount(accountId) {
