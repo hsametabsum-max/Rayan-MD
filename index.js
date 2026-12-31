@@ -49,6 +49,15 @@ async function startServer() {
     );
   `);
 
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS whatsapp_sessions (
+      account_id BIGINT PRIMARY KEY
+        REFERENCES whatsapp_accounts(id) ON DELETE CASCADE,
+      encrypted_data TEXT NOT NULL,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
   console.log('Database tables ready');
 
   app.use('/api/auth', require('./routes/auth'));

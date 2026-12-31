@@ -15,3 +15,9 @@ cookies.txt
 index.js.backup
 whatsapp/*.backup
 whatsapp/auth_info/
+
+routes/*.backup
+whatsapp/*.backup
+whatsapp/auth_info/
+.env
+.env.*
