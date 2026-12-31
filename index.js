@@ -1,10 +1,33 @@
 const express = require('express');
 const db = require('./database/db');
+const session = require('express-session');
+const PgSession = require('connect-pg-simple')(session);
 
 const app = express();
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.set('trust proxy', 1);
+if (!process.env.SESSION_SECRET) {
+  throw new Error('SESSION_SECRET is missing');
+}
+app.use(session({
+  store: new PgSession({
+    pool: db,
+    tableName: 'user_sessions',
+    createTableIfMissing: true
+  }),
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    secure: 'auto',
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000
+  }
+}));
+
 
 async function startServer() {
   await db.query(`
@@ -27,6 +50,7 @@ async function startServer() {
 
   console.log('Database tables ready');
 
+  app.use('/api/auth', require('./routes/auth'));
   app.use('/api/accounts', require('./routes/accounts'));
 
   app.get('/', (req, res) => {
