@@ -1,5 +1,6 @@
 const express = require('express');
 const app = express();
+app.use('/api/accounts', require('./routes/accounts'));
 
 app.use(express.urlencoded({ extended: true }));
 
