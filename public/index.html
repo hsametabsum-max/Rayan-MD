@@ -163,7 +163,7 @@ document.getElementById('connectForm').addEventListener('submit', async e => {
  e.preventDefault();
  const result = document.getElementById('result');
  const button = e.currentTarget.querySelector('button[type="submit"]');
- const phone = document.getElementById('phone').value.replace(/\\D/g, '');
+ const phone = document.getElementById('phone').value.replace(/\D/g, '');
  result.textContent = 'Connecting to WhatsApp...';
  button.disabled = true;
  try {
