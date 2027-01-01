@@ -143,8 +143,8 @@ router.post('/:id/pairing-code', pairingLimiter, async (req, res) => {
 
     res.json({ success: true, code });
   } catch (err) {
-    console.error('Pairing request error:', err.message);
-    res.status(500).json({ error: 'کد جفت‌سازی ساخته نشد؛ دوباره تلاش کنید' });
+    console.error('Pairing request error:', err?.stack || err);
+    res.status(500).json({ error: err?.message || 'Pairing code failed. Check server logs.' });
   }
 });
 
