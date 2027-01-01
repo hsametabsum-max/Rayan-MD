@@ -76,29 +76,18 @@ async function connectAccount(accountId, phone) {
         }
       });
 
-      await Promise.race([
-        socket.waitForSocketOpen(),
-        new Promise((_, reject) => {
-          timeout = setTimeout(() => {
-            reject(new Error('زمان بازشدن ارتباط واتساپ تمام شد'));
-          }, 45000);
-        })
-      ]);
+      // An unpaired WhatsApp device will not reach "open" until after
+      // the pairing code is entered on the phone. Return once the socket
+      // is created so requestPairingCode can run during the connecting state.
+      await new Promise(resolve => setTimeout(resolve, 1200));
 
-      if (
-        sockets.get(id) !== socket ||
-        statuses.get(id) === 'disconnected'
-      ) {
-        throw new Error('ارتباط واتساپ پیش از آماده‌شدن قطع شد');
-      }
-
-      if (statuses.get(id) !== 'connected') {
-        statuses.set(id, 'ready');
+      if (sockets.get(id) !== socket || statuses.get(id) === 'disconnected') {
+        throw new Error('WhatsApp closed before the pairing code could be requested');
       }
 
       return {
         success: true,
-        status: statuses.get(id),
+        status: statuses.get(id) || 'connecting',
         phone
       };
     } catch (err) {
@@ -134,7 +123,7 @@ async function requestPairingCode(accountId, phone) {
   const socket = sockets.get(id);
   const status = statuses.get(id);
 
-  if (!socket || !['ready', 'connected'].includes(status)) {
+  if (!socket || !['connecting', 'ready', 'connected'].includes(status)) {
     throw new Error('ارتباط واتساپ هنوز آماده نیست');
   }
 
