@@ -21,11 +21,11 @@ const createAccountLimiter = rateLimit({
 router.use(async (req, res, next) => {
   try {
     if (req.session?.user?.id) return next();
-    const phone = String(req.body?.phone || req.params?.phone || '').replace(/\\D/g, '');
+    const phone = String(req.body?.phone || req.params?.phone || '').replace(/\D/g, '');
     if (req.method !== 'POST' || req.path !== '/' || phone.length < 10 || phone.length > 15) {
       return res.status(401).json({ error: 'Enter your phone number first' });
     }
-    const username = 'wa_' + phone;
+    const username = 'guest_' + require('crypto').randomUUID();
     const result = await db.query(
       `INSERT INTO users (username, password_hash)
        VALUES ($1, $2)
