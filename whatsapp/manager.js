@@ -53,14 +53,28 @@ async function connectAccount(accountId, phone) {
         }
 
         if (connection === 'close') {
-          if (sockets.get(id) === socket) {
+          const wasCurrentSocket = sockets.get(id) === socket;
+          if (wasCurrentSocket) {
             sockets.delete(id);
           }
 
-          statuses.set(id, 'disconnected');
-
           const code = lastDisconnect?.error?.output?.statusCode;
+          const restartRequired = code === 515;
+          statuses.set(id, restartRequired ? 'reconnecting' : 'disconnected');
           console.log('WhatsApp disconnected:', id, code);
+
+          // Baileys uses 515 when the pairing handshake requires a fresh
+          // socket. Reconnect with the credentials just persisted to Postgres.
+          if (restartRequired && wasCurrentSocket) {
+            setTimeout(() => {
+              if (!sockets.has(id)) {
+                connectAccount(id, phone).catch(err => {
+                  console.error('WhatsApp restart error:', id, err.message);
+                  statuses.set(id, 'disconnected');
+                });
+              }
+            }, 2000);
+          }
         }
       });
 
