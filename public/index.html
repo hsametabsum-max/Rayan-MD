@@ -113,37 +113,15 @@ footer{text-align:center;padding:30px;color:#52745d;font-size:12px}
    <p class="small">اتصال واقعی واتساپ هنوز فعال نشده است.</p>
   </div>
 
-  <div class="card" id="authCard">
-   <h3 id="authTitle">ورود به حساب</h3>
-   <p>برای مدیریت ربات ابتدا وارد حساب خود شوید یا حساب جدید بسازید.</p>
-   <form id="authForm">
-    <input id="authUsername" placeholder="نام کاربری انگلیسی"
-     minlength="3" maxlength="30" autocomplete="username" required>
-    <input id="authPassword" type="password"
-     placeholder="رمز عبور (حداقل ۸ کاراکتر)"
-     minlength="8" maxlength="72" autocomplete="current-password" required>
-    <button type="submit" id="authSubmit">ورود</button>
-   </form>
-   <button type="button" class="secondary" id="authSwitch">حساب نداری؟ ثبت‌نام</button>
-   <p id="authResult"></p>
-   <p class="small">نام کاربری باید ۳ تا ۳۰ حرف انگلیسی یا عدد باشد.</p>
-  </div>
-
-  <div class="card" id="userCard" hidden>
-   <h3>حساب کاربری</h3>
-   <p>وارد شده با نام کاربری:</p>
-   <p id="currentUsername"></p>
-   <button type="button" id="logoutButton">خروج از حساب</button>
-  </div>
-  <div class="card" id="connectionCard" hidden>
-   <h3>◈ اتصال واتساپ</h3>
-   <p>شماره حساب خودت را با کد کشور وارد کن.</p>
+  <div class="card" id="connectionCard">
+   <h3>◈ Connect WhatsApp</h3>
+   <p>Enter your WhatsApp number with country code to get your pairing code.</p>
    <form id="connectForm">
-    <input id="phone" inputmode="numeric" placeholder="مثلاً 937XXXXXXXX" required>
-    <button type="submit">ثبت درخواست اتصال</button>
+    <input id="phone" inputmode="numeric" placeholder="Example: 937XXXXXXXX" required>
+    <button type="submit">Get Pairing Code</button>
    </form>
    <p id="result"></p>
-   <p class="small">این فرم فعلاً فقط درخواست را ثبت می‌کند؛ Pairing Code واقعی بعداً اضافه می‌شود.</p>
+   <p class="small">Enter the code in WhatsApp → Linked Devices → Link a device.</p>
   </div>
  </section>
 </main>
@@ -181,135 +159,35 @@ fetch('/status').then(r=>r.json()).then(data=>{
 });
 
 
-const authCard = document.getElementById('authCard');
-const userCard = document.getElementById('userCard');
-const connectionCard = document.getElementById('connectionCard');
-const authForm = document.getElementById('authForm');
-const authResult = document.getElementById('authResult');
-const authTitle = document.getElementById('authTitle');
-const authSubmit = document.getElementById('authSubmit');
-const authSwitch = document.getElementById('authSwitch');
-const authUsername = document.getElementById('authUsername');
-const authPassword = document.getElementById('authPassword');
-
-let authMode = 'login';
-
-function setAuthMode(mode) {
- authMode = mode;
- const registering = mode === 'register';
- authTitle.textContent = registering ? 'ساخت حساب جدید' : 'ورود به حساب';
- authSubmit.textContent = registering ? 'ثبت‌نام' : 'ورود';
- authSwitch.textContent = registering ? 'قبلاً حساب داری؟ ورود' : 'حساب نداری؟ ثبت‌نام';
- authPassword.autocomplete = registering ? 'new-password' : 'current-password';
- authResult.textContent = '';
-}
-
-function showAuth(user) {
- const loggedIn = Boolean(user);
- authCard.hidden = loggedIn;
- userCard.hidden = !loggedIn;
- connectionCard.hidden = !loggedIn;
-
- if (loggedIn) {
-  document.getElementById('currentUsername').textContent = user.username || '';
- }
-}
-
-async function refreshAuth() {
+document.getElementById('connectForm').addEventListener('submit', async e => {
+ e.preventDefault();
+ const result = document.getElementById('result');
+ const button = e.currentTarget.querySelector('button[type="submit"]');
+ const phone = document.getElementById('phone').value.replace(/\\D/g, '');
+ result.textContent = 'Connecting to WhatsApp...';
+ button.disabled = true;
  try {
-  const response = await fetch('/api/auth/me', {
-   credentials: 'same-origin'
-  });
-  const data = await response.json();
-  const loggedIn = response.ok && data.authenticated && data.user;
-  showAuth(loggedIn ? data.user : null);
-  return Boolean(loggedIn);
- } catch (error) {
-  showAuth(null);
-  return false;
- }
-}
-
-authSwitch.addEventListener('click', () => {
- setAuthMode(authMode === 'login' ? 'register' : 'login');
-});
-
-authForm.addEventListener('submit', async event => {
- event.preventDefault();
- authResult.textContent = 'در حال بررسی...';
- authSubmit.disabled = true;
-
- const endpoint = authMode === 'register'
-  ? '/api/auth/register'
-  : '/api/auth/login';
-
- try {
-  const response = await fetch(endpoint, {
+  const accountResponse = await fetch('/api/accounts', {
    method: 'POST',
    credentials: 'same-origin',
    headers: { 'Content-Type': 'application/json' },
-   body: JSON.stringify({
-    username: authUsername.value.trim(),
-    password: authPassword.value
-   })
+   body: JSON.stringify({ phone })
   });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-   authResult.textContent = data.error || 'درخواست انجام نشد.';
-   return;
-  }
-
-  authPassword.value = '';
-  const authenticated = await refreshAuth();
-
-  if (authenticated) {
-   authResult.textContent = data.message || 'موفقانه انجام شد.';
-  } else if (authMode === 'register') {
-   setAuthMode('login');
-   authResult.textContent = 'حساب ساخته شد؛ اکنون وارد شوید.';
-  } else {
-   authResult.textContent = 'ورود انجام شد؛ نشست کاربری تأیید نشد. دوباره تلاش کنید.';
-  }
- } catch (error) {
-  authResult.textContent = 'ارتباط با سرور برقرار نشد.';
- } finally {
-  authSubmit.disabled = false;
- }
-});
-
-document.getElementById('logoutButton').addEventListener('click', async () => {
- try {
-  const response = await fetch('/api/auth/logout', {
+  const accountData = await accountResponse.json();
+  if (!accountResponse.ok) throw new Error(accountData.error || 'Could not create connection');
+  result.textContent = 'Generating pairing code...';
+  const codeResponse = await fetch('/api/accounts/' + accountData.account.id + '/pairing-code', {
    method: 'POST',
    credentials: 'same-origin'
   });
-
-  if (!response.ok) throw new Error('Logout failed');
-
-  authForm.reset();
-  setAuthMode('login');
-  showAuth(null);
+  const codeData = await codeResponse.json();
+  if (!codeResponse.ok) throw new Error(codeData.error || 'Pairing code could not be generated');
+  result.textContent = 'Your WhatsApp pairing code: ' + codeData.code + ' — Open WhatsApp → Linked Devices → Link a device → Link with phone number.';
  } catch (error) {
-  alert('خروج انجام نشد؛ اتصال سرور را بررسی کنید.');
+  result.textContent = error.message || 'Connection failed. Please try again.';
+ } finally {
+  button.disabled = false;
  }
-});
-
-refreshAuth();
-\ndocument.getElementById('connectForm').addEventListener('submit',async e=>{
- e.preventDefault();
- const result=document.getElementById('result');
- result.textContent='در حال ارسال درخواست...';
- try{
-  const r=await fetch('/api/accounts',{
-   method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({phone:document.getElementById('phone').value})
-  });
-  const data=await r.json();
-  result.textContent=data.message||data.error||'پاسخی دریافت نشد';
- }catch(err){result.textContent='ارتباط با سرور برقرار نشد';}
 });
 </script>
 </body>
