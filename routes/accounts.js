@@ -11,11 +11,34 @@ const pairingLimiter = rateLimit({
   legacyHeaders: false
 });
 
-router.use((req, res, next) => {
-  if (!req.session?.user?.id) {
-    return res.status(401).json({ error: 'ابتدا وارد حساب شوید' });
+const createAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+router.use(async (req, res, next) => {
+  try {
+    if (req.session?.user?.id) return next();
+    const phone = String(req.body?.phone || req.params?.phone || '').replace(/\\D/g, '');
+    if (req.method !== 'POST' || req.path !== '/' || phone.length < 10 || phone.length > 15) {
+      return res.status(401).json({ error: 'Enter your phone number first' });
+    }
+    const username = 'wa_' + phone;
+    const result = await db.query(
+      `INSERT INTO users (username, password_hash)
+       VALUES ($1, $2)
+       ON CONFLICT (username) DO UPDATE SET username = EXCLUDED.username
+       RETURNING id, username`,
+      [username, require('crypto').randomBytes(32).toString('hex')]
+    );
+    req.session.user = result.rows[0];
+    next();
+  } catch (err) {
+    console.error('Guest session error:', err.message);
+    res.status(500).json({ error: 'Could not start a session' });
   }
-  next();
 });
 
 router.get('/', async (req, res) => {
@@ -40,7 +63,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', createAccountLimiter, async (req, res) => {
   try {
     const phone = String(req.body.phone || '').replace(/\D/g, '');
 
@@ -51,14 +74,10 @@ router.post('/', async (req, res) => {
     const result = await db.query(
       `INSERT INTO whatsapp_accounts (user_id, phone, status)
        VALUES ($1, $2, 'pending')
-       ON CONFLICT (user_id, phone) DO NOTHING
+       ON CONFLICT (user_id, phone) DO UPDATE SET phone = EXCLUDED.phone
        RETURNING id, phone, status`,
       [req.session.user.id, phone]
     );
-
-    if (!result.rows.length) {
-      return res.status(409).json({ error: 'این شماره قبلاً اضافه شده است' });
-    }
 
     res.status(201).json({
       success: true,
